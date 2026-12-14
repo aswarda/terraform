@@ -3,7 +3,7 @@ name: naukri-apply
 on:
   schedule:
     - cron: "30 3 * * *"   # 9:00 AM IST (cron runs in UTC)
-  workflow_dispatch:        # lets you run it manually from the Actions tab
+  workflow_dispatch:
 
 jobs:
   apply:
@@ -11,44 +11,58 @@ jobs:
     timeout-minutes: 30
 
     steps:
-      - name: Checkout
+      - name: Clone the bot repo
         uses: actions/checkout@v4
-
-      - name: Show repo files (debug)
-        run: ls -la
+        with:
+          repository: lordzohar/Naukri-autoapply-bot
+          path: bot
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - name: Install dependencies
-        run: pip install selenium pandas python-dotenv beautifulsoup4 html5lib
+      - name: Install requirements
+        working-directory: bot
+        run: pip install -r requirements.txt
 
-      - name: Check Edge and EdgeDriver
-        run: |
-          microsoft-edge --version || true
-          ls -la "$EDGEWEBDRIVER" || true
-
-      - name: Run bot
+      - name: Create .env from secrets
+        working-directory: bot
         env:
           NAUKRI_EMAIL: ${{ secrets.NAUKRI_EMAIL }}
           NAUKRI_PASSWORD: ${{ secrets.NAUKRI_PASSWORD }}
           FIRSTNAME: ${{ secrets.FIRSTNAME }}
           LASTNAME: ${{ secrets.LASTNAME }}
-          KEYWORDS: "senior software engineer, devops engineer"
-          LOCATION: "hyderabad"
+          KEYWORDS: ${{ secrets.KEYWORDS }}
+          LOCATION: ${{ secrets.LOCATION }}
           PAGES_PER_KEYWORD: "2"
           MAX_APPLICATIONS: "20"
-          HEADLESS: "true"
         run: |
-          export EDGE_DRIVER_PATH="$EDGEWEBDRIVER/msedgedriver"
-          python Naukri-Edge.py
+          python - <<'EOF'
+          import os
+          keys = ["NAUKRI_EMAIL","NAUKRI_PASSWORD","FIRSTNAME","LASTNAME",
+                  "KEYWORDS","LOCATION","PAGES_PER_KEYWORD","MAX_APPLICATIONS"]
+          with open(".env", "w") as f:
+              for k in keys:
+                  v = os.environ.get(k, "").replace("\\", "\\\\").replace("'", "\\'")
+                  f.write(f"{k}='{v}'\n")
+          print("Wrote .env with keys:", ", ".join(keys))
+          EOF
+
+      - name: Enable headless mode
+        working-directory: bot
+        run: |
+          sed -i 's|^\(\s*\)# options.add_argument("--headless=new")|\1options.add_argument("--headless=new")\n\1options.add_argument("--no-sandbox")\n\1options.add_argument("--disable-dev-shm-usage")\n\1options.add_argument("--window-size=1920,1080")|' Naukri-Edge.py
+          grep -n -- "--headless=new" Naukri-Edge.py
+
+      - name: Run bot
+        working-directory: bot
+        run: python Naukri-Edge.py
 
       - name: Upload results
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: naukri-results
-          path: naukriapplied.csv
+          path: bot/naukriapplied.csv
           if-no-files-found: ignore
