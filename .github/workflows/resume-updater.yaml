@@ -1,19 +1,35 @@
 name: naukri-apply
+
 on:
   schedule:
-    - cron: "30 3 * * *"   # 9:00 AM IST
-  workflow_dispatch:
+    - cron: "30 3 * * *"   # 9:00 AM IST (cron runs in UTC)
+  workflow_dispatch:        # lets you run it manually from the Actions tab
+
 jobs:
   apply:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
-      - run: |
-          grep -vi webdriver-manager requirements.txt > req-ci.txt
-          pip install -r req-ci.txt
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show repo files (debug)
+        run: ls -la
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install selenium pandas python-dotenv beautifulsoup4 html5lib
+
+      - name: Check Edge and EdgeDriver
+        run: |
+          microsoft-edge --version || true
+          ls -la "$EDGEWEBDRIVER" || true
+
       - name: Run bot
         env:
           NAUKRI_EMAIL: ${{ secrets.NAUKRI_EMAIL }}
@@ -21,11 +37,18 @@ jobs:
           FIRSTNAME: ${{ secrets.FIRSTNAME }}
           LASTNAME: ${{ secrets.LASTNAME }}
           KEYWORDS: "senior software engineer, devops engineer"
-          LOCATION: hyderabad
+          LOCATION: "hyderabad"
+          PAGES_PER_KEYWORD: "2"
           MAX_APPLICATIONS: "20"
+          HEADLESS: "true"
         run: |
           export EDGE_DRIVER_PATH="$EDGEWEBDRIVER/msedgedriver"
           python Naukri-Edge.py
-      - uses: actions/upload-artifact@v4
+
+      - name: Upload results
         if: always()
-        with: { name: results, path: naukriapplied.csv }
+        uses: actions/upload-artifact@v4
+        with:
+          name: naukri-results
+          path: naukriapplied.csv
+          if-no-files-found: ignore
