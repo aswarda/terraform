@@ -7,7 +7,7 @@ on:
 
 jobs:
   apply:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-latest   # change to "self-hosted" if Naukri blocks GitHub's IPs
     timeout-minutes: 30
 
     steps:
@@ -49,11 +49,38 @@ jobs:
           print("Wrote .env with keys:", ", ".join(keys))
           EOF
 
-      - name: Enable headless mode
+      - name: Patch script (headless mode, longer login wait)
         working-directory: bot
         run: |
           sed -i 's|^\(\s*\)# options.add_argument("--headless=new")|\1options.add_argument("--headless=new")\n\1options.add_argument("--no-sandbox")\n\1options.add_argument("--disable-dev-shm-usage")\n\1options.add_argument("--window-size=1920,1080")|' Naukri-Edge.py
+          sed -i 's/WebDriverWait(driver, 10)/WebDriverWait(driver, 30)/' Naukri-Edge.py
           grep -n -- "--headless=new" Naukri-Edge.py
+          grep -n "WebDriverWait(driver, 30)" Naukri-Edge.py
+
+      - name: Diagnose login page
+        working-directory: bot
+        continue-on-error: true
+        run: |
+          python - <<'EOF'
+          import time
+          from selenium import webdriver
+          from selenium.webdriver.edge.service import Service
+          from webdriver_manager.microsoft import EdgeChromiumDriverManager
+
+          o = webdriver.EdgeOptions()
+          for a in ("--headless=new", "--no-sandbox", "--disable-dev-shm-usage", "--window-size=1920,1080"):
+              o.add_argument(a)
+          d = webdriver.Edge(service=Service(EdgeChromiumDriverManager().install()), options=o)
+          d.get("https://login.naukri.com/")
+          time.sleep(10)
+          print("TITLE:", d.title)
+          print("URL:", d.current_url)
+          print("usernameField found:", len(d.find_elements("id", "usernameField")))
+          print(d.page_source[:1500])
+          d.save_screenshot("login.png")
+          open("login.html", "w").write(d.page_source)
+          d.quit()
+          EOF
 
       - name: Run bot
         working-directory: bot
@@ -64,5 +91,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: naukri-results
-          path: bot/naukriapplied.csv
+          path: |
+            bot/naukriapplied.csv
+            bot/login.png
+            bot/login.html
           if-no-files-found: ignore
